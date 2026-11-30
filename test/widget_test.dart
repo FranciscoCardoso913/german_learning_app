@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:german_learning_app/app.dart';
 import 'package:german_learning_app/data/app_database.dart';
+import 'package:german_learning_app/screens/writing_practice_screen.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 Future<AppDatabase> _openTestDb({bool seedStarterPack = false}) {
@@ -245,5 +247,51 @@ void main() {
 
     expect(find.text('die Übungen'), findsOneWidget);
     expect((await db.getAllEntries()).length, 2);
+  });
+
+  testWidgets(
+      'writing practice copies draft to clipboard and wraps buttons cleanly on narrow widths',
+      (tester) async {
+    tester.view.physicalSize = const Size(320, 720);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    String? copiedText;
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      if (call.method == 'Clipboard.setData') {
+        final args = call.arguments as Map<dynamic, dynamic>;
+        copiedText = args['text'] as String?;
+      }
+      return null;
+    });
+    addTearDown(() {
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(SystemChannels.platform, null);
+    });
+
+    final db = await _openTestDb(seedStarterPack: false);
+    addTearDown(db.close);
+
+    await db.insertEntry(german: 'auf jeden Fall', english: 'definitely');
+    await db.insertEntry(german: 'die Herausforderung', english: 'challenge');
+
+    await tester.pumpWidget(
+      MaterialApp(home: WritingPracticeScreen(database: db)),
+    );
+    await tester.pumpAndSettle();
+
+    const draft = 'Auf jeden Fall nehme ich die Herausforderung an.';
+    await tester.enterText(find.byType(TextField), draft);
+    await tester.pump(const Duration(milliseconds: 450));
+
+    await tester.ensureVisible(find.text('Copy'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Copy'));
+    await tester.pumpAndSettle();
+
+    expect(copiedText, draft);
+    expect(find.text('Copied to clipboard'), findsOneWidget);
   });
 }

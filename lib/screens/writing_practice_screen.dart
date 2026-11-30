@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../data/app_database.dart';
 import '../models/vocab_entry.dart';
@@ -68,6 +69,21 @@ class _WritingPracticeScreenState extends State<WritingPracticeScreen> {
       _hasPendingDraftSave = false;
       widget.database.saveWritingDraft(value);
     });
+  }
+
+  Future<void> _copyText() async {
+    final text = _textController.text;
+    if (text.trim().isEmpty) return;
+    await Clipboard.setData(ClipboardData(text: text));
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        const SnackBar(
+          content: Text('Copied to clipboard'),
+          duration: Duration(seconds: 2),
+        ),
+      );
   }
 
   Future<void> _clearText() async {
@@ -186,15 +202,26 @@ class _WritingPracticeScreenState extends State<WritingPracticeScreen> {
                             ),
                           ),
                           const SizedBox(height: 12),
-                          Row(
+                          Text(
+                            '$_wordCount ${_wordCount == 1 ? 'word' : 'words'} · Free writing',
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: theme.colorScheme.onSurfaceVariant,
+                            ),
+                          ),
+                          const SizedBox(height: 10),
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 8,
+                            alignment: WrapAlignment.end,
+                            crossAxisAlignment: WrapCrossAlignment.center,
                             children: [
-                              Text(
-                                '$_wordCount ${_wordCount == 1 ? 'word' : 'words'} · Free writing',
-                                style: theme.textTheme.bodySmall?.copyWith(
-                                  color: theme.colorScheme.onSurfaceVariant,
-                                ),
+                              OutlinedButton.icon(
+                                onPressed: _textController.text.trim().isEmpty
+                                    ? null
+                                    : _copyText,
+                                icon: const Icon(Icons.copy_outlined, size: 18),
+                                label: const Text('Copy'),
                               ),
-                              const Spacer(),
                               TextButton.icon(
                                 onPressed: _textController.text.isEmpty
                                     ? null
@@ -202,7 +229,6 @@ class _WritingPracticeScreenState extends State<WritingPracticeScreen> {
                                 icon: const Icon(Icons.clear, size: 18),
                                 label: const Text('Clear'),
                               ),
-                              const SizedBox(width: 8),
                               FilledButton.tonalIcon(
                                 onPressed: _shufflePrompts,
                                 icon: const Icon(Icons.shuffle, size: 18),
