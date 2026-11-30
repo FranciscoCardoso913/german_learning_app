@@ -1,0 +1,153 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:german_learning_app/app.dart';
+import 'package:german_learning_app/data/app_database.dart';
+import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+
+Future<AppDatabase> _openTestDb() {
+  return AppDatabase.open(
+    customPath: inMemoryDatabasePath,
+    factory: databaseFactoryFfiNoIsolate,
+  );
+}
+
+void main() {
+  setUpAll(() {
+    sqfliteFfiInit();
+  });
+
+  testWidgets('add, edit, and delete vocabulary from Home and Vocabulary screens',
+      (tester) async {
+    final db = await _openTestDb();
+    addTearDown(db.close);
+
+    await tester.pumpWidget(GermanLearningApp(database: db));
+    await tester.pumpAndSettle();
+
+    expect(find.text('0 words & phrases saved'), findsOneWidget);
+
+    await tester.tap(find.text('Add word'));
+    await tester.pumpAndSettle();
+
+    await tester.enterText(
+      find.byType(TextFormField).at(0),
+      'die Entscheidung',
+    );
+    await tester.enterText(
+      find.byType(TextFormField).at(1),
+      'the decision',
+    );
+    await tester.tap(find.widgetWithText(FilledButton, 'Add'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('1 word or phrase saved'), findsOneWidget);
+
+    await tester.tap(find.text('Vocabulary'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('die Entscheidung'), findsOneWidget);
+    expect(find.text('the decision'), findsOneWidget);
+
+    // Edit entry
+    await tester.tap(find.byTooltip('Edit'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextFormField).at(1), 'decision');
+    await tester.tap(find.widgetWithText(FilledButton, 'Save'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('decision'), findsOneWidget);
+
+    // Delete entry
+    await tester.tap(find.byTooltip('Delete'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, 'Delete'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('No vocabulary yet'), findsOneWidget);
+  });
+
+  testWidgets('daily quiz handles small DB and runs 4-choice quiz when ready',
+      (tester) async {
+    final db = await _openTestDb();
+    addTearDown(db.close);
+
+    await db.insertEntry(german: 'der Tisch', english: 'the table');
+    await db.insertEntry(german: 'das Buch', english: 'the book');
+
+    await tester.pumpWidget(GermanLearningApp(database: db));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Daily Quiz'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Need a few more entries'), findsOneWidget);
+
+    await db.insertEntry(german: 'die Tür', english: 'the door');
+    await db.insertEntry(german: 'das Fenster', english: 'the window');
+    await db.insertEntry(german: 'der Stuhl', english: 'the chair');
+
+    // Return to Home and re-open Quiz
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Daily Quiz'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Question 1 of 5'), findsOneWidget);
+
+    for (var q = 0; q < 5; q++) {
+      final optionButtons = find.byType(OutlinedButton);
+      expect(optionButtons, findsNWidgets(4));
+      await tester.tap(optionButtons.first);
+      await tester.pumpAndSettle();
+
+      final nextLabel = q == 4 ? 'See results' : 'Next question';
+      await tester.tap(find.text(nextLabel));
+      await tester.pumpAndSettle();
+    }
+
+    expect(find.text('Quiz complete'), findsOneWidget);
+
+    await tester.ensureVisible(find.text('Back to Home'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Back to Home'));
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('Today: '), findsOneWidget);
+  });
+
+  testWidgets('writing practice shows up to 5 words and accepts free text',
+      (tester) async {
+    final db = await _openTestDb();
+    addTearDown(db.close);
+
+    await db.insertEntry(german: 'der Kaffee', english: 'the coffee');
+    await db.insertEntry(german: 'morgen', english: 'tomorrow');
+    await db.insertEntry(german: 'vielleicht', english: 'maybe');
+
+    await tester.pumpWidget(GermanLearningApp(database: db));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Writing Practice'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Prompt words (3)'), findsOneWidget);
+    expect(find.text('der Kaffee'), findsOneWidget);
+    expect(find.text('the coffee'), findsNothing);
+
+    await tester.tap(find.text('Translations'));
+    await tester.pumpAndSettle();
+    expect(find.text('the coffee'), findsOneWidget);
+
+    await tester.enterText(
+      find.byType(TextField),
+      'Morgen trinke ich vielleicht Kaffee.',
+    );
+    await tester.pump(const Duration(milliseconds: 450));
+
+    expect(find.text('5 words · Free writing'), findsOneWidget);
+    expect(
+      await db.getWritingDraft(),
+      'Morgen trinke ich vielleicht Kaffee.',
+    );
+  });
+}
