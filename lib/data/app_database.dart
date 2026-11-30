@@ -8,6 +8,16 @@ import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import '../models/vocab_entry.dart';
 import 'b1_seed_vocabulary.dart';
 
+class DuplicateVocabException implements Exception {
+  const DuplicateVocabException(this.existingEntry);
+
+  final VocabEntry existingEntry;
+
+  @override
+  String toString() =>
+      'DuplicateVocabException: "${existingEntry.german}" already exists.';
+}
+
 class AppDatabase {
   AppDatabase._(this._db);
 
@@ -165,10 +175,33 @@ class AppDatabase {
     return rows.map(VocabEntry.fromMap).toList();
   }
 
+  static String normalizeGerman(String german) => german.trim().toLowerCase();
+
+  Future<VocabEntry?> findByGerman(String german, {int? excludeId}) async {
+    final normalizedTarget = normalizeGerman(german);
+    if (normalizedTarget.isEmpty) {
+      return null;
+    }
+    final entries = await getAllEntries();
+    for (final entry in entries) {
+      if (excludeId != null && entry.id == excludeId) {
+        continue;
+      }
+      if (normalizeGerman(entry.german) == normalizedTarget) {
+        return entry;
+      }
+    }
+    return null;
+  }
+
   Future<VocabEntry> insertEntry({
     required String german,
     required String english,
   }) async {
+    final duplicate = await findByGerman(german);
+    if (duplicate != null) {
+      throw DuplicateVocabException(duplicate);
+    }
     final now = DateTime.now();
     final entry = VocabEntry(
       german: german.trim(),
@@ -183,6 +216,10 @@ class AppDatabase {
   Future<VocabEntry> updateEntry(VocabEntry entry) async {
     if (entry.id == null) {
       throw ArgumentError('Cannot update a VocabEntry without an id.');
+    }
+    final duplicate = await findByGerman(entry.german, excludeId: entry.id);
+    if (duplicate != null) {
+      throw DuplicateVocabException(duplicate);
     }
     final updated = entry.copyWith(
       german: entry.german.trim(),

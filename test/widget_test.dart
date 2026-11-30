@@ -173,4 +173,77 @@ void main() {
     expect(find.text('Question 1 of 5'), findsOneWidget);
     expect(find.byType(OutlinedButton), findsNWidgets(4));
   });
+
+  testWidgets('warns and blocks duplicate German entries on add and edit',
+      (tester) async {
+    final db = await _openTestDb(seedStarterPack: false);
+    addTearDown(db.close);
+
+    await db.insertEntry(german: 'auf jeden Fall', english: 'definitely');
+    await db.insertEntry(german: 'die Übung', english: 'the exercise');
+
+    await tester.pumpWidget(GermanLearningApp(database: db));
+    await tester.pumpAndSettle();
+
+    // Try adding a duplicate from Home (different casing + spaces)
+    await tester.tap(find.text('Add word'));
+    await tester.pumpAndSettle();
+
+    await tester.enterText(
+      find.byType(TextFormField).at(0),
+      '  AUF JEDEN FALL ',
+    );
+    await tester.enterText(
+      find.byType(TextFormField).at(1),
+      'in any case',
+    );
+    await tester.tap(find.widgetWithText(FilledButton, 'Add'));
+    await tester.pumpAndSettle();
+
+    expect(
+      find.text('"auf jeden Fall" already exists (definitely).'),
+      findsOneWidget,
+    );
+    expect((await db.getAllEntries()).length, 2);
+
+    // Close dialog and open Vocabulary to test duplicate check on edit
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Vocabulary'));
+    await tester.pumpAndSettle();
+
+    // Tap edit on "die Übung" (newest entry, first Edit button)
+    await tester.tap(find.byTooltip('Edit').first);
+    await tester.pumpAndSettle();
+
+    // Changing to match another entry is blocked with a clear warning
+    await tester.enterText(
+      find.byType(TextFormField).at(0),
+      'auf jeden fall',
+    );
+    await tester.tap(find.widgetWithText(FilledButton, 'Save'));
+    await tester.pumpAndSettle();
+
+    expect(
+      find.text('"auf jeden Fall" already exists (definitely).'),
+      findsOneWidget,
+    );
+
+    // Changing to a non-duplicate German text clears the error and saves
+    await tester.enterText(
+      find.byType(TextFormField).at(0),
+      'die Übungen',
+    );
+    await tester.pumpAndSettle();
+    expect(
+      find.text('"auf jeden Fall" already exists (definitely).'),
+      findsNothing,
+    );
+
+    await tester.tap(find.widgetWithText(FilledButton, 'Save'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('die Übungen'), findsOneWidget);
+    expect((await db.getAllEntries()).length, 2);
+  });
 }

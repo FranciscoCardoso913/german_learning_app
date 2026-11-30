@@ -80,7 +80,10 @@ class _WritingPracticeScreenState extends State<WritingPracticeScreen> {
   }
 
   Future<void> _addWordAndRefresh() async {
-    final input = await showVocabEntryDialog(context);
+    final input = await showVocabEntryDialog(
+      context,
+      database: widget.database,
+    );
     if (input == null) return;
     await widget.database.insertEntry(
       german: input.german,

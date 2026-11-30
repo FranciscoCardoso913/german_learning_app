@@ -146,4 +146,50 @@ void main() {
       b1SeedVocabulary.length - 1,
     );
   });
+
+  test('blocks duplicate German entries on insert and update (case/trim/umlaut insensitive)',
+      () async {
+    final db = await AppDatabase.open(
+      customPath: inMemoryDatabasePath,
+      factory: databaseFactoryFfi,
+      seedStarterPack: false,
+    );
+    addTearDown(db.close);
+
+    final first = await db.insertEntry(
+      german: 'die Übung',
+      english: 'the exercise',
+    );
+    final second = await db.insertEntry(
+      german: 'auf jeden Fall',
+      english: 'definitely',
+    );
+
+    // Duplicate on insert (different case + leading/trailing whitespace + umlaut)
+    await expectLater(
+      () => db.insertEntry(german: '  DIE üBUNG ', english: 'practice'),
+      throwsA(isA<DuplicateVocabException>()),
+    );
+    expect((await db.getAllEntries()).length, 2);
+
+    // Editing own entry (translation + own casing) is allowed
+    final updatedFirst = await db.updateEntry(
+      first.copyWith(german: 'Die Übung', english: 'exercise / practice'),
+    );
+    expect(updatedFirst.german, 'Die Übung');
+    expect(updatedFirst.english, 'exercise / practice');
+
+    // Editing German text to collide with another entry is blocked
+    await expectLater(
+      () => db.updateEntry(second.copyWith(german: '  die übung  ')),
+      throwsA(isA<DuplicateVocabException>()),
+    );
+
+    final all = await db.getAllEntries();
+    expect(all.length, 2);
+    expect(
+      all.firstWhere((e) => e.id == second.id).german,
+      'auf jeden Fall',
+    );
+  });
 }

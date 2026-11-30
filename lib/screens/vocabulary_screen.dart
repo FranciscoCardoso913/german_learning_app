@@ -41,7 +41,10 @@ class _VocabularyScreenState extends State<VocabularyScreen> {
   }
 
   Future<void> _addEntry() async {
-    final input = await showVocabEntryDialog(context);
+    final input = await showVocabEntryDialog(
+      context,
+      database: widget.database,
+    );
     if (input == null) return;
     await widget.database.insertEntry(
       german: input.german,
@@ -51,7 +54,11 @@ class _VocabularyScreenState extends State<VocabularyScreen> {
   }
 
   Future<void> _editEntry(VocabEntry entry) async {
-    final input = await showVocabEntryDialog(context, existing: entry);
+    final input = await showVocabEntryDialog(
+      context,
+      database: widget.database,
+      existing: entry,
+    );
     if (input == null) return;
     await widget.database.updateEntry(
       entry.copyWith(german: input.german, english: input.english),
