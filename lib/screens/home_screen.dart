@@ -20,6 +20,7 @@ class HomeScreen extends StatefulWidget {
 class _HomeScreenState extends State<HomeScreen> {
   List<VocabEntry> _entries = const [];
   DailyQuizRecord? _lastQuiz;
+  int _starterBannerCount = 0;
   bool _loading = true;
 
   @override
@@ -31,11 +32,21 @@ class _HomeScreenState extends State<HomeScreen> {
   Future<void> _refresh() async {
     final entries = await widget.database.getAllEntries();
     final lastQuiz = await widget.database.getLastQuizRecord();
+    final starterBannerCount = await widget.database.getStarterPackBannerCount();
     if (!mounted) return;
     setState(() {
       _entries = entries;
       _lastQuiz = lastQuiz;
+      _starterBannerCount = starterBannerCount;
       _loading = false;
+    });
+  }
+
+  Future<void> _dismissStarterBanner() async {
+    await widget.database.dismissStarterPackBanner();
+    if (!mounted) return;
+    setState(() {
+      _starterBannerCount = 0;
     });
   }
 
@@ -108,6 +119,45 @@ class _HomeScreenState extends State<HomeScreen> {
                         ],
                       ),
                     ),
+                    if (_starterBannerCount > 0) ...[
+                      const SizedBox(height: 12),
+                      Container(
+                        padding: const EdgeInsets.fromLTRB(14, 10, 6, 10),
+                        decoration: BoxDecoration(
+                          color: theme.colorScheme.secondaryContainer
+                              .withValues(alpha: 0.55),
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: Row(
+                          children: [
+                            Icon(
+                              Icons.auto_stories_outlined,
+                              size: 20,
+                              color: theme.colorScheme.onSecondaryContainer,
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Text(
+                                'B1 starter pack loaded ($_starterBannerCount entries). Add, edit, or delete anytime.',
+                                style: theme.textTheme.bodySmall?.copyWith(
+                                  color: theme.colorScheme.onSecondaryContainer,
+                                ),
+                              ),
+                            ),
+                            IconButton(
+                              tooltip: 'Dismiss notice',
+                              visualDensity: VisualDensity.compact,
+                              onPressed: _dismissStarterBanner,
+                              icon: Icon(
+                                Icons.close,
+                                size: 18,
+                                color: theme.colorScheme.onSecondaryContainer,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
                     const SizedBox(height: 20),
                     _HomeActionCard(
                       icon: Icons.quiz_outlined,

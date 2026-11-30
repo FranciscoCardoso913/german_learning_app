@@ -4,7 +4,7 @@ A minimal, fully local Flutter app for personal German (`DE → EN`) vocabulary 
 
 ## Features
 
-- **Vocabulary (DE → EN):** Add, search, edit, and delete German words or phrases with English translations.
+- **Vocabulary (DE → EN):** Add, search, edit, and delete German words or phrases with English translations. Preloaded on first launch with a curated 250-entry CEFR B1 starter pack (words and useful phrases) without overwriting any entries you already added.
 - **Daily Quiz:** Picks up to 5 random entries from your local SQLite database and shows 4 English translation choices per question (1 correct + 3 wrong distractors drawn from other entries). Requires at least 4 entries with distinct English translations and explains this gracefully if your list is smaller.
 - **Writing Practice:** Shows up to 5 random German words/phrases (with an optional toggle to reveal English translations) and a free-text writing area with no grading or validation. Draft text is auto-saved locally.
 - **Local Storage:** SQLite via `sqflite` on Android and `sqflite_common_ffi` on Linux desktop.

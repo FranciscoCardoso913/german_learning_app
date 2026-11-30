@@ -6,6 +6,7 @@ import 'package:sqflite/sqflite.dart' as sqflite;
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 import '../models/vocab_entry.dart';
+import 'b1_seed_vocabulary.dart';
 
 class AppDatabase {
   AppDatabase._(this._db);
@@ -20,12 +21,17 @@ class AppDatabase {
   static const _keyLastQuizScore = 'last_quiz_score';
   static const _keyLastQuizTotal = 'last_quiz_total';
   static const _keyWritingDraft = 'writing_draft';
+  static const _keySeedVersion = 'b1_seed_version';
+  static const _keyStarterBannerCount = 'starter_banner_count';
+
+  static const int currentSeedVersion = 1;
 
   static bool _ffiInitialized = false;
 
   static Future<AppDatabase> open({
     String? customPath,
     DatabaseFactory? factory,
+    bool seedStarterPack = true,
   }) async {
     final DatabaseFactory dbFactory;
     if (factory != null) {
@@ -76,7 +82,79 @@ class AppDatabase {
       ),
     );
 
-    return AppDatabase._(db);
+    final database = AppDatabase._(db);
+    if (seedStarterPack) {
+      await database._seedB1PackIfNeeded();
+    }
+    return database;
+  }
+
+  Future<int> _seedB1PackIfNeeded() async {
+    final existingVersion = await _getMeta(_keySeedVersion);
+    if (existingVersion == currentSeedVersion.toString()) {
+      return 0;
+    }
+
+    var insertedCount = 0;
+    await _db.transaction((txn) async {
+      final existingRows = await txn.query(_vocabTable, columns: ['german']);
+      final existingGerman = existingRows
+          .map((row) => (row['german'] as String).trim().toLowerCase())
+          .toSet();
+
+      // Anchor seed timestamps slightly before now so newly added user words
+      // naturally appear at the top of the newest-first vocabulary list.
+      final baseMs =
+          DateTime.now().millisecondsSinceEpoch - b1SeedVocabulary.length - 1;
+      final batch = txn.batch();
+
+      for (var i = 0; i < b1SeedVocabulary.length; i++) {
+        final item = b1SeedVocabulary[i];
+        final normalizedGerman = item.german.trim().toLowerCase();
+        if (existingGerman.contains(normalizedGerman)) {
+          continue;
+        }
+        existingGerman.add(normalizedGerman);
+        final ts = baseMs + i;
+        batch.insert(_vocabTable, {
+          'german': item.german.trim(),
+          'english': item.english.trim(),
+          'created_at': ts,
+          'updated_at': ts,
+        });
+        insertedCount++;
+      }
+
+      await batch.commit(noResult: true);
+      await _putMeta(txn, _keySeedVersion, currentSeedVersion.toString());
+      if (insertedCount > 0) {
+        await _putMeta(txn, _keyStarterBannerCount, insertedCount.toString());
+      }
+    });
+
+    return insertedCount;
+  }
+
+  Future<int> getStarterPackBannerCount() async {
+    final raw = await _getMeta(_keyStarterBannerCount);
+    return int.tryParse(raw ?? '') ?? 0;
+  }
+
+  Future<void> dismissStarterPackBanner() async {
+    await _putMeta(_db, _keyStarterBannerCount, '0');
+  }
+
+  Future<String?> _getMeta(String key) async {
+    final rows = await _db.query(
+      _metaTable,
+      where: 'key = ?',
+      whereArgs: [key],
+      limit: 1,
+    );
+    if (rows.isEmpty) {
+      return null;
+    }
+    return rows.first['value'] as String;
   }
 
   Future<List<VocabEntry>> getAllEntries() async {

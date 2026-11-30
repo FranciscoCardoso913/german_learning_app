@@ -1,6 +1,10 @@
+import 'dart:io';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:german_learning_app/data/app_database.dart';
+import 'package:german_learning_app/data/b1_seed_vocabulary.dart';
 import 'package:german_learning_app/models/vocab_entry.dart';
+import 'package:path/path.dart' as p;
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 void main() {
@@ -12,6 +16,7 @@ void main() {
     final db = await AppDatabase.open(
       customPath: inMemoryDatabasePath,
       factory: databaseFactoryFfi,
+      seedStarterPack: false,
     );
     addTearDown(db.close);
 
@@ -56,5 +61,89 @@ void main() {
     expect(await db.getWritingDraft(), '');
     await db.saveWritingDraft('Ich gehe zum Bahnhof.');
     expect(await db.getWritingDraft(), 'Ich gehe zum Bahnhof.');
+  });
+
+  test('seeds B1 starter pack once on first launch and respects user edits/deletes', () async {
+    final tempDir = await Directory.systemTemp.createTemp('german_app_seed_');
+    addTearDown(() => tempDir.delete(recursive: true));
+    final dbPath = p.join(tempDir.path, 'test.db');
+
+    // First launch seeds all 250 B1 entries.
+    final db1 = await AppDatabase.open(
+      customPath: dbPath,
+      factory: databaseFactoryFfi,
+    );
+    final seeded = await db1.getAllEntries();
+    expect(seeded.length, b1SeedVocabulary.length);
+    expect(await db1.getStarterPackBannerCount(), b1SeedVocabulary.length);
+
+    // User deletes one entry, edits another, adds a custom entry, and dismisses banner.
+    final toDelete = seeded.first;
+    final toEdit = seeded[1];
+    await db1.deleteEntry(toDelete.id!);
+    await db1.updateEntry(toEdit.copyWith(english: 'my custom meaning'));
+    final added = await db1.insertEntry(
+      german: 'die Sonderregelung',
+      english: 'special regulation',
+    );
+    await db1.dismissStarterPackBanner();
+    await db1.close();
+
+    // Second launch must not re-seed deleted entries or overwrite user edits.
+    final db2 = await AppDatabase.open(
+      customPath: dbPath,
+      factory: databaseFactoryFfi,
+    );
+    addTearDown(db2.close);
+
+    final afterReopen = await db2.getAllEntries();
+    expect(afterReopen.length, b1SeedVocabulary.length); // -1 deleted + 1 added
+    expect(afterReopen.first.id, added.id);
+    expect(afterReopen.any((e) => e.id == toDelete.id), isFalse);
+    expect(
+      afterReopen.firstWhere((e) => e.id == toEdit.id).english,
+      'my custom meaning',
+    );
+    expect(await db2.getStarterPackBannerCount(), 0);
+  });
+
+  test('preserves pre-existing user entries when upgrading to B1 starter pack', () async {
+    final tempDir = await Directory.systemTemp.createTemp('german_app_upgrade_');
+    addTearDown(() => tempDir.delete(recursive: true));
+    final dbPath = p.join(tempDir.path, 'upgrade.db');
+
+    // Simulate an existing install before the seed pack existed.
+    final oldDb = await AppDatabase.open(
+      customPath: dbPath,
+      factory: databaseFactoryFfi,
+      seedStarterPack: false,
+    );
+    await oldDb.insertEntry(german: 'auf jeden Fall', english: 'for sure');
+    await oldDb.insertEntry(german: 'das Heimweh', english: 'homesickness');
+    await oldDb.close();
+
+    // Upgrading with seedStarterPack enabled adds missing B1 entries without overwriting existing ones.
+    final upgradedDb = await AppDatabase.open(
+      customPath: dbPath,
+      factory: databaseFactoryFfi,
+    );
+    addTearDown(upgradedDb.close);
+
+    final entries = await upgradedDb.getAllEntries();
+    expect(entries.length, b1SeedVocabulary.length + 1);
+    expect(
+      entries
+          .firstWhere((e) => e.german == 'auf jeden Fall')
+          .english,
+      'for sure',
+    );
+    expect(
+      entries.firstWhere((e) => e.german == 'das Heimweh').english,
+      'homesickness',
+    );
+    expect(
+      await upgradedDb.getStarterPackBannerCount(),
+      b1SeedVocabulary.length - 1,
+    );
   });
 }

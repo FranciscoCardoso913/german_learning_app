@@ -4,10 +4,11 @@ import 'package:german_learning_app/app.dart';
 import 'package:german_learning_app/data/app_database.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
-Future<AppDatabase> _openTestDb() {
+Future<AppDatabase> _openTestDb({bool seedStarterPack = false}) {
   return AppDatabase.open(
     customPath: inMemoryDatabasePath,
     factory: databaseFactoryFfiNoIsolate,
+    seedStarterPack: seedStarterPack,
   );
 }
 
@@ -149,5 +150,27 @@ void main() {
       await db.getWritingDraft(),
       'Morgen trinke ich vielleicht Kaffee.',
     );
+  });
+
+  testWidgets('first launch loads B1 starter pack and makes quiz ready immediately',
+      (tester) async {
+    final db = await _openTestDb(seedStarterPack: true);
+    addTearDown(db.close);
+
+    await tester.pumpWidget(GermanLearningApp(database: db));
+    await tester.pumpAndSettle();
+
+    expect(find.text('250 words & phrases saved'), findsOneWidget);
+    expect(find.textContaining('B1 starter pack loaded (250 entries)'), findsOneWidget);
+    expect(find.text('Ready'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('Dismiss notice'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('B1 starter pack loaded'), findsNothing);
+
+    await tester.tap(find.text('Daily Quiz'));
+    await tester.pumpAndSettle();
+    expect(find.text('Question 1 of 5'), findsOneWidget);
+    expect(find.byType(OutlinedButton), findsNWidgets(4));
   });
 }
